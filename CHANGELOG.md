@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
-- `E8-Admin-DormantPrivilegedAccountReactivatedNoUEBA.yaml`: companion to the dormant privileged account rule for workspaces without User and Entity Behavior Analytics. It uses only Microsoft Entra ID sign-in and audit logs (plus an optional `E8PrivilegedAccounts` watchlist) and alerts when a privileged account signs in again after 14 days with no successful sign-in (E8-RAP-ML2-01).
+- `E8-Admin-DormantPrivilegedAccountReactivatedNoUEBA.yaml`: companion to the dormant privileged account rule for workspaces without User and Entity Behavior Analytics. It uses only Microsoft Entra ID sign-in and audit logs (plus an optional `E8PrivilegedAccounts` watchlist) and alerts when a privileged account signs in again after about 14 days with no successful sign-in (E8-RAP-ML2-01).
 
 ## [1.0.0] - 2026-11-21
 
