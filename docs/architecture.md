@@ -35,7 +35,7 @@ flowchart LR
 
     subgraph Content["Essential Eight Sentinel Solution"]
         WB["8 Workbooks (Overview + Per-Strategy)"]
-        AR["18 Scheduled Analytics Rules"]
+        AR["19 Scheduled Analytics Rules"]
         HQ["38 Read-Only Hunting Queries"]
     end
 

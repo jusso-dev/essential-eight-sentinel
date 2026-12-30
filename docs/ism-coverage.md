@@ -8,8 +8,8 @@ This table maps every analytics rule, hunting query and workbook tile in `Soluti
 
 - **ISM release:** ISM September 2026
 - **Distinct ISM controls mapped:** 26
-- **Total mappings:** 93
-- **Analytics rules mapped:** 18
+- **Total mappings:** 94
+- **Analytics rules mapped:** 19
 - **Hunting queries mapped:** 38
 - **Workbook tiles mapped:** 37
 
@@ -24,7 +24,7 @@ This table maps every analytics rule, hunting query and workbook tile in `Soluti
 | `patch-applications` | 9 |
 | `patch-operating-systems` | 8 |
 | `regular-backups` | 6 |
-| `restrict-admin-privileges` | 14 |
+| `restrict-admin-privileges` | 15 |
 | `user-application-hardening` | 13 |
 
 ## Full mapping table
@@ -98,6 +98,7 @@ This table maps every analytics rule, hunting query and workbook tile in `Soluti
 | `ISM-1515` | `regular-backups` | `E8-RB-ML1-02` | ML1 | `workbook_tile` | `Solution/Workbooks/EssentialEight-RegularBackups.json` | backups-restore-tests |
 | `ISM-1511` | `regular-backups` | `E8-RB-ML3-01` | ML3 | `workbook_tile` | `Solution/Workbooks/EssentialEight-RegularBackups.json` | backups-vault-tampering |
 | `ISM-1508` | `restrict-admin-privileges` | `E8-RAP-ML2-01` | ML2 | `analytic_rule` | `Solution/Analytic Rules/E8-Admin-DormantPrivilegedAccountActivity.yaml` | Essential Eight - Dormant Privileged Account Exceeding 45 Days Inactivity |
+| `ISM-1508` | `restrict-admin-privileges` | `E8-RAP-ML2-01` | ML2 | `analytic_rule` | `Solution/Analytic Rules/E8-Admin-DormantPrivilegedAccountReactivatedNoUEBA.yaml` | Essential Eight - Dormant Privileged Account Signed In Again (No UEBA Required) |
 | `ISM-1507` | `restrict-admin-privileges` | `E8-RAP-ML3-01` | ML3 | `analytic_rule` | `Solution/Analytic Rules/E8-Admin-PIMActivationWithoutJustification.yaml` | Essential Eight - Entra PIM Activation Without Valid Justification |
 | `ISM-1175` | `restrict-admin-privileges` | `E8-RAP-ML1-02` | ML1 | `analytic_rule` | `Solution/Analytic Rules/E8-Admin-PrivilegedAccountEmailOrWebAccess.yaml` | Essential Eight - Privileged Account Used for Email or Web Productivity Services |
 | `ISM-1508` | `restrict-admin-privileges` | `E8-RAP-ML2-02` | ML2 | `analytic_rule` | `Solution/Analytic Rules/E8-Admin-StandingGlobalAdminAssigned.yaml` | Essential Eight - Standing Global Administrator Assignment Outside PIM |
