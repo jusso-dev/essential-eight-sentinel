@@ -1,7 +1,7 @@
 id: 6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05
 name: "Essential Eight - Dormant Privileged Account Signed In Again (No UEBA Required)"
 description: |
-  Identifies a privileged Microsoft Entra ID account that signs in successfully after at least
+  Identifies a privileged Microsoft Entra ID account that signs in successfully after about
   14 days with no successful sign-in. Inactive privileged access should already be disabled at
   Maturity Level 2 (E8-RAP-ML2-01), so activity on a dormant privileged account means that control
   has failed or the account has been taken over.
@@ -75,23 +75,27 @@ query: |
   | where isnotempty(AccountUPN)
   | distinct AccountUPN
   | join kind=leftanti newAccounts on AccountUPN;
-  let privSignins = union isfuzzy=true
+  let signinsBetween = (fromTime: datetime, toTime: datetime) {
+      union isfuzzy=true
       (SigninLogs
-      | where TimeGenerated > ago(14d)
+      | where TimeGenerated >= fromTime and TimeGenerated < toTime
       | where ResultType == "0"
       | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName),
       (AADNonInteractiveUserSignInLogs
-      | where TimeGenerated > ago(14d)
+      | where TimeGenerated >= fromTime and TimeGenerated < toTime
       | where ResultType == "0"
       | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName)
-  | where AccountUPN in (privileged);
-  let earlier = privSignins
-  | where TimeGenerated < windowStart;
+  };
+  let candidates = materialize(signinsBetween(windowStart, windowEnd)
+  | where AccountUPN in (privileged)
+  | summarize FirstSignIn = min(TimeGenerated), IPAddress = take_any(IPAddress), Apps = make_set(AppDisplayName, 5), UserId = take_any(UserId) by AccountUPN);
+  let candidateUpns = candidates | distinct AccountUPN;
+  let candidateIds = candidates | where isnotempty(UserId) | distinct UserId;
+  let earlier = signinsBetween(ago(14d), windowStart)
+  | where AccountUPN in (candidateUpns) or UserId in (candidateIds);
   let earlierUpns = earlier | distinct AccountUPN;
   let earlierIds = earlier | where isnotempty(UserId) | distinct UserId;
-  privSignins
-  | where TimeGenerated >= windowStart and TimeGenerated < windowEnd
-  | summarize FirstSignIn = min(TimeGenerated), IPAddress = take_any(IPAddress), Apps = make_set(AppDisplayName, 5), UserId = take_any(UserId) by AccountUPN
+  candidates
   | where AccountUPN !in (earlierUpns) and UserId !in (earlierIds)
   | extend AppsStr = strcat_array(Apps, ", ")
   | project TimeGenerated = FirstSignIn, AccountUPN, UserId, IPAddress, AppsStr
