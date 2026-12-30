@@ -1,0 +1,116 @@
+id: 6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05
+name: "Essential Eight - Dormant Privileged Account Signed In Again (No UEBA Required)"
+description: |
+  Identifies a privileged Microsoft Entra ID account that signs in successfully after about
+  14 days with no successful sign-in. Inactive privileged access should already be disabled at
+  Maturity Level 2 (E8-RAP-ML2-01), so activity on a dormant privileged account means that control
+  has failed or the account has been taken over.
+  This companion to E8-Admin-DormantPrivilegedAccountActivity uses only Microsoft Entra ID sign-in and audit logs,
+  so it works without User and Entity Behavior Analytics (UEBA) and the IdentityInfo table.
+  An account counts as privileged when it was assigned, made eligible for or activated a
+  directory role in the last 14 days (a completed Privileged Identity Management assignment or
+  activation, or a direct assignment; pending requests do not count), or
+  is listed in the optional E8PrivilegedAccounts watchlist (SearchKey = user principal name).
+  Add standing role holders to the watchlist, because a standing assignment older than 14 days
+  is not visible in AuditLogs within the rule's lookback. Interactive and non-interactive
+  sign-ins both count as activity. Accounts created in the last 14 days are skipped, so a new
+  administrator's first sign-in does not alert. Each run checks the hour that ended one hour
+  ago, so sign-ins that arrive late are still evaluated.
+  Scheduled analytics rules can look back at most 14 days. Because each run checks the hour that
+  ended an hour ago, the account must have had no successful sign-in for the rest of that lookback
+  (about 13 days and 22 hours). Prior sign-ins are matched by object ID as well as user principal
+  name, so a renamed administrator is not reported as dormant. For the full 45 day review, run an
+  interactive Logs query over 45 days of sign-ins for the privileged accounts (interactive queries
+  are not limited to 14 days), or use the workbook dormant accounts panel where UEBA is turned on.
+  References:
+  https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight/essential-eight-maturity-model
+  https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-custom
+  https://learn.microsoft.com/en-us/azure/sentinel/watchlists-queries
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes:
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+      - AuditLogs
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+  - InitialAccess
+relevantTechniques:
+  - T1078
+  - T1078.004
+tags:
+  - EssentialEight:RestrictAdminPrivileges
+  - MaturityLevel:ML2
+  - Requirement:E8-RAP-ML2-01
+query: |
+  let windowEnd = ago(1h);
+  let windowStart = ago(2h);
+  let roleHolders = AuditLogs
+  | where TimeGenerated > ago(14d)
+  | where Category =~ "RoleManagement" and Result =~ "success"
+  | where OperationName in~ ("Add member to role", "Add eligible member to role")
+      or (OperationName has_any ("Add member to role", "Add eligible member to role") and OperationName has "completed")
+  | mv-expand target = TargetResources
+  | where tostring(target.type) =~ "User"
+  | project AccountUPN = tolower(tostring(target.userPrincipalName));
+  let watchlisted = union isfuzzy=true
+      (datatable(AccountUPN: string) []),
+      (Watchlist
+      | where WatchlistAlias == "E8PrivilegedAccounts"
+      | summarize arg_max(TimeGenerated, _DTItemStatus, SearchKey) by _DTItemId
+      | where _DTItemStatus != "Delete"
+      | project AccountUPN = tolower(tostring(SearchKey)));
+  let newAccounts = AuditLogs
+  | where TimeGenerated > ago(14d)
+  | where OperationName =~ "Add user" and Result =~ "success"
+  | project AccountUPN = tolower(tostring(TargetResources[0].userPrincipalName));
+  let privileged = union roleHolders, watchlisted
+  | where isnotempty(AccountUPN)
+  | distinct AccountUPN
+  | join kind=leftanti newAccounts on AccountUPN;
+  let signinsBetween = (fromTime: datetime, toTime: datetime) {
+      union isfuzzy=true
+      (SigninLogs
+      | where TimeGenerated >= fromTime and TimeGenerated < toTime
+      | where ResultType == "0"
+      | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName),
+      (AADNonInteractiveUserSignInLogs
+      | where TimeGenerated >= fromTime and TimeGenerated < toTime
+      | where ResultType == "0"
+      | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName)
+  };
+  let candidates = materialize(signinsBetween(windowStart, windowEnd)
+  | where AccountUPN in (privileged)
+  | summarize FirstSignIn = min(TimeGenerated), IPAddress = take_any(IPAddress), Apps = make_set(AppDisplayName, 5), UserId = take_any(UserId) by AccountUPN);
+  let candidateUpns = candidates | distinct AccountUPN;
+  let candidateIds = candidates | where isnotempty(UserId) | distinct UserId;
+  let earlier = signinsBetween(ago(14d), windowStart)
+  | where AccountUPN in (candidateUpns) or UserId in (candidateIds);
+  let earlierUpns = earlier | distinct AccountUPN;
+  let earlierIds = earlier | where isnotempty(UserId) | distinct UserId;
+  candidates
+  | where AccountUPN !in (earlierUpns) and UserId !in (earlierIds)
+  | extend AppsStr = strcat_array(Apps, ", ")
+  | project TimeGenerated = FirstSignIn, AccountUPN, UserId, IPAddress, AppsStr
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: AccountUPN
+      - identifier: AadUserId
+        columnName: UserId
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IPAddress
+customDetails:
+  Applications: AppsStr
+version: 1.0.0
+kind: Scheduled

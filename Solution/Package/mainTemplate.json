@@ -1121,6 +1121,93 @@
     {
       "type": "Microsoft.OperationalInsights/workspaces/providers/contentTemplates",
       "apiVersion": "2023-04-01-preview",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/jusso-dev.essential-eight-sentinel-ar-6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05')]",
+      "location": "[parameters('workspace-location')]",
+      "properties": {
+        "contentId": "6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05",
+        "displayName": "Essential Eight - Dormant Privileged Account Signed In Again (No UEBA Required)",
+        "contentKind": "AnalyticsRule",
+        "version": "1.0.0",
+        "contentSchemaVersion": "3.0.0",
+        "packageId": "jusso-dev.essential-eight-sentinel",
+        "packageVersion": "1.0.0",
+        "packageKind": "Solution",
+        "packageName": "ASD Essential Eight and ISM",
+        "mainTemplate": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "resources": [
+            {
+              "type": "Microsoft.SecurityInsights/AlertRuleTemplates",
+              "apiVersion": "2023-02-01-preview",
+              "name": "6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05",
+              "kind": "Scheduled",
+              "properties": {
+                "displayName": "Essential Eight - Dormant Privileged Account Signed In Again (No UEBA Required)",
+                "description": "Identifies a privileged Microsoft Entra ID account that signs in successfully after about\n14 days with no successful sign-in. Inactive privileged access should already be disabled at\nMaturity Level 2 (E8-RAP-ML2-01), so activity on a dormant privileged account means that control\nhas failed or the account has been taken over.\nThis companion to E8-Admin-DormantPrivilegedAccountActivity uses only Microsoft Entra ID sign-in and audit logs,\nso it works without User and Entity Behavior Analytics (UEBA) and the IdentityInfo table.\nAn account counts as privileged when it was assigned, made eligible for or activated a\ndirectory role in the last 14 days (a completed Privileged Identity Management assignment or\nactivation, or a direct assignment; pending requests do not count), or\nis listed in the optional E8PrivilegedAccounts watchlist (SearchKey = user principal name).\nAdd standing role holders to the watchlist, because a standing assignment older than 14 days\nis not visible in AuditLogs within the rule's lookback. Interactive and non-interactive\nsign-ins both count as activity. Accounts created in the last 14 days are skipped, so a new\nadministrator's first sign-in does not alert. Each run checks the hour that ended one hour\nago, so sign-ins that arrive late are still evaluated.\nScheduled analytics rules can look back at most 14 days. Because each run checks the hour that\nended an hour ago, the account must have had no successful sign-in for the rest of that lookback\n(about 13 days and 22 hours). Prior sign-ins are matched by object ID as well as user principal\nname, so a renamed administrator is not reported as dormant. For the full 45 day review, run an\ninteractive Logs query over 45 days of sign-ins for the privileged accounts (interactive queries\nare not limited to 14 days), or use the workbook dormant accounts panel where UEBA is turned on.\nReferences:\nhttps://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight/essential-eight-maturity-model\nhttps://learn.microsoft.com/en-us/azure/sentinel/detect-threats-custom\nhttps://learn.microsoft.com/en-us/azure/sentinel/watchlists-queries",
+                "severity": "Medium",
+                "status": "Available",
+                "query": "let windowEnd = ago(1h);\nlet windowStart = ago(2h);\nlet roleHolders = AuditLogs\n| where TimeGenerated > ago(14d)\n| where Category =~ \"RoleManagement\" and Result =~ \"success\"\n| where OperationName in~ (\"Add member to role\", \"Add eligible member to role\")\n    or (OperationName has_any (\"Add member to role\", \"Add eligible member to role\") and OperationName has \"completed\")\n| mv-expand target = TargetResources\n| where tostring(target.type) =~ \"User\"\n| project AccountUPN = tolower(tostring(target.userPrincipalName));\nlet watchlisted = union isfuzzy=true\n    (datatable(AccountUPN: string) []),\n    (Watchlist\n    | where WatchlistAlias == \"E8PrivilegedAccounts\"\n    | summarize arg_max(TimeGenerated, _DTItemStatus, SearchKey) by _DTItemId\n    | where _DTItemStatus != \"Delete\"\n    | project AccountUPN = tolower(tostring(SearchKey)));\nlet newAccounts = AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName =~ \"Add user\" and Result =~ \"success\"\n| project AccountUPN = tolower(tostring(TargetResources[0].userPrincipalName));\nlet privileged = union roleHolders, watchlisted\n| where isnotempty(AccountUPN)\n| distinct AccountUPN\n| join kind=leftanti newAccounts on AccountUPN;\nlet signinsBetween = (fromTime: datetime, toTime: datetime) {\n    union isfuzzy=true\n    (SigninLogs\n    | where TimeGenerated >= fromTime and TimeGenerated < toTime\n    | where ResultType == \"0\"\n    | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName),\n    (AADNonInteractiveUserSignInLogs\n    | where TimeGenerated >= fromTime and TimeGenerated < toTime\n    | where ResultType == \"0\"\n    | project TimeGenerated, AccountUPN = tolower(UserPrincipalName), UserId, IPAddress, AppDisplayName)\n};\nlet candidates = materialize(signinsBetween(windowStart, windowEnd)\n| where AccountUPN in (privileged)\n| summarize FirstSignIn = min(TimeGenerated), IPAddress = take_any(IPAddress), Apps = make_set(AppDisplayName, 5), UserId = take_any(UserId) by AccountUPN);\nlet candidateUpns = candidates | distinct AccountUPN;\nlet candidateIds = candidates | where isnotempty(UserId) | distinct UserId;\nlet earlier = signinsBetween(ago(14d), windowStart)\n| where AccountUPN in (candidateUpns) or UserId in (candidateIds);\nlet earlierUpns = earlier | distinct AccountUPN;\nlet earlierIds = earlier | where isnotempty(UserId) | distinct UserId;\ncandidates\n| where AccountUPN !in (earlierUpns) and UserId !in (earlierIds)\n| extend AppsStr = strcat_array(Apps, \", \")\n| project TimeGenerated = FirstSignIn, AccountUPN, UserId, IPAddress, AppsStr\n",
+                "tactics": [
+                  "Persistence",
+                  "PrivilegeEscalation",
+                  "InitialAccess"
+                ],
+                "techniques": [
+                  "T1078",
+                  "T1078.004"
+                ],
+                "requiredDataConnectors": [
+                  {
+                    "connectorId": "AzureActiveDirectory",
+                    "dataTypes": [
+                      "SigninLogs",
+                      "AADNonInteractiveUserSignInLogs",
+                      "AuditLogs"
+                    ]
+                  }
+                ],
+                "version": "1.0.0",
+                "queryFrequency": "PT1H",
+                "queryPeriod": "P14D",
+                "triggerOperator": "GreaterThan",
+                "triggerThreshold": 0,
+                "entityMappings": [
+                  {
+                    "entityType": "Account",
+                    "fieldMappings": [
+                      {
+                        "identifier": "FullName",
+                        "columnName": "AccountUPN"
+                      },
+                      {
+                        "identifier": "AadUserId",
+                        "columnName": "UserId"
+                      }
+                    ]
+                  },
+                  {
+                    "entityType": "IP",
+                    "fieldMappings": [
+                      {
+                        "identifier": "Address",
+                        "columnName": "IPAddress"
+                      }
+                    ]
+                  }
+                ],
+                "customDetails": {
+                  "Applications": "AppsStr"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/contentTemplates",
+      "apiVersion": "2023-04-01-preview",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/jusso-dev.essential-eight-sentinel-ar-7d3c0a5e-4f6b-4c9d-8e40-3a1b7c9d4e01')]",
       "location": "[parameters('workspace-location')]",
       "properties": {
@@ -3723,6 +3810,11 @@
             },
             {
               "kind": "AnalyticsRule",
+              "contentId": "6c2b9f4d-3e5a-4b8c-9d30-2f0a6b8c3d05",
+              "version": "1.0.0"
+            },
+            {
+              "kind": "AnalyticsRule",
               "contentId": "7d3c0a5e-4f6b-4c9d-8e40-3a1b7c9d4e01",
               "version": "1.0.0"
             },
@@ -3967,7 +4059,7 @@
     },
     "analyticRuleTemplatesDeployed": {
       "type": "int",
-      "value": 18
+      "value": 19
     },
     "huntingQueriesDeployed": {
       "type": "int",
